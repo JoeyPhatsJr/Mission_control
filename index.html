@@ -3590,7 +3590,7 @@ const GLOBE = {
   world: null, ready: false, failed: false, requested: false, loaded: false, pendingPad: null,
   iss: { sim: false, failCount: 0, timer: null, trail: [], simEpoch: NOW, simRetryAt: 0, pos: null, inflight: false },
   trails: { css: [], hst: [] },   // ground-track history for the simulated craft
-  layers: null,                   // {arcs,trails,terminator,craft} — set by loadGlobeLayers()
+  layers: null,                   // {arcs,trails,craft} — set by loadGlobeLayers()
   textured: false,                // real earth texture confirmed loaded (else wireframe look)
   liveArc: false,                 // a launch-day ascent arc is currently drawn
   chipTimer: null,                // 1 s NEXT-chip countdown updater (globe tab only)
@@ -3598,14 +3598,14 @@ const GLOBE = {
 };
 /* MC-3 layer toggles — persisted; trails default off on small screens */
 function loadGlobeLayers() {
-  const def = { arcs: true, trails: innerWidth >= 768, terminator: true, craft: true };
+  const def = { arcs: true, trails: innerWidth >= 768, craft: true };
   try { return { ...def, ...JSON.parse(localStorage.getItem('mc2-globe-layers') || '{}') }; }
   catch { return def; }
 }
 function renderLayerChips() {
   const wrap = $('#globe-layers'); if (!wrap) return;
-  wrap.innerHTML = [['arcs', 'Ascent'], ['trails', 'Trails'], ['terminator', 'Night'], ['craft', 'Craft']]
-    .map(([k, lab]) => `<button class="gl-chip${GLOBE.layers[k] ? ' on' : ''}" data-glayer="${k}" aria-pressed="${GLOBE.layers[k]}">${k === 'terminator' ? '<svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg>' : icon(k)}${lab}</button>`).join('');
+  wrap.innerHTML = [['arcs', 'Ascent'], ['trails', 'Trails'], ['craft', 'Craft']]
+    .map(([k, lab]) => `<button class="gl-chip${GLOBE.layers[k] ? ' on' : ''}" data-glayer="${k}" aria-pressed="${GLOBE.layers[k]}">${icon(k)}${lab}</button>`).join('');
 }
 function toggleGlobeLayer(k) {
   if (!GLOBE.layers || !(k in GLOBE.layers)) return;
@@ -3628,7 +3628,7 @@ function applyGlobeTexture(world) {
   img.crossOrigin = 'anonymous';
   img.onload = () => {
     if (!GLOBE.ready || GLOBE.world !== world) return;
-    world.globeImageUrl(GLOBE_TEX).bumpImageUrl(GLOBE_BUMP).showGraticules(false);
+    world.globeImageUrl(GLOBE_TEX).bumpImageUrl(GLOBE_BUMP);
     const mat = world.globeMaterial();
     mat.color.set('#ffffff'); mat.emissive.set('#000208'); mat.shininess = 8;
     GLOBE.textured = true;
@@ -3761,16 +3761,14 @@ function globeArcs() {
   if (!GLOBE.layers.arcs) return [];
   const hero = S.heroLaunch;
   const live = hero && inLiveWindow(hero) && Number.isFinite(hero.pad?.lat) && Number.isFinite(hero.pad?.lon);
-  const arcs = S.upcoming
-    .filter(l => Number.isFinite(l.pad?.lat) && Number.isFinite(l.pad?.lon) && !(live && l.id === hero.id))
-    .slice(0, 8)                                    // declutter: near-term launches only
-    .map(l => {
-      const [endLat, endLng] = gcDest(l.pad.lat, l.pad.lon, launchAzimuth(l), 2600);
-      return { startLat: l.pad.lat, startLng: l.pad.lon, endLat, endLng, color: provColor(l.provider), name: l.name };
-    });
-  /* launch-day ascent arc: after T-0 it grows downrange with a rough
+  const arcs = [];
+  /* The ONLY arc drawn is the launch-day ascent arc below. The old
+     per-pad "downrange" arcs (a fixed 2600 km at a hardcoded compass
+     bearing) were removed — they read as real trajectories but were
+     pure decoration; a true flight path can't be derived from the
+     launch site alone. After T-0 this arc grows downrange on a rough
      first-stage profile (renderSats re-feeds arcsData on its 5 s tick,
-     so the Globe climbs while the Mission Clock counts up) */
+     so the Globe climbs while the Mission Clock counts up). */
   if (live) {
     const tPlus = Math.max(0, (Date.now() - hero.net) / 1000);
     const dist = tPlus > 0 ? 150 + 3050 * Math.pow(Math.min(tPlus / 540, 1), 1.6) : 2600;
@@ -3788,7 +3786,7 @@ function initGlobe() {
       .width(el.clientWidth).height(el.clientHeight)
       .backgroundColor('rgba(0,0,0,0)')
       .globeImageUrl(null)
-      .showGraticules(true)
+      .showGraticules(false)
       .showAtmosphere(true).atmosphereColor('#22d3ee').atmosphereAltitude(0.16)
       .pointLat(d => d.lat).pointLng(d => d.lng)
       .pointColor(d => d.color).pointAltitude(d => d.alt).pointRadius(d => d.r)
@@ -3804,10 +3802,7 @@ function initGlobe() {
       .ringColor(d => t => hexA(d.color || '#ffffff', Math.max(0, 1 - t)))
       .ringMaxRadius(d => d.live ? 6 : 4).ringPropagationSpeed(2).ringRepeatPeriod(d => d.live ? 800 : 1300)
       .pathPoints(d => d.pts).pathPointLat(p => p[0]).pathPointLng(p => p[1]).pathPointAlt(() => 0.04)
-      .pathColor(d => d.color).pathStroke(d => d.stroke || 1.4).pathTransitionDuration(0)
-      .polygonGeoJsonGeometry(d => d.geometry).polygonCapColor(() => 'rgba(0,2,7,0.72)')
-      .polygonSideColor(() => 'rgba(0,0,0,0)').polygonStrokeColor(() => 'rgba(34,211,238,0.4)')
-      .polygonAltitude(0.008);
+      .pathColor(d => d.color).pathStroke(d => d.stroke || 1.4).pathTransitionDuration(0);
     const mat = world.globeMaterial();
     mat.color.set('#0a1626'); mat.emissive.set('#050d1a'); mat.shininess = 4;
     try { world.renderer().setPixelRatio(Math.min(devicePixelRatio || 1, 2)); } catch { /* renderer accessor moved */ }
@@ -3826,7 +3821,7 @@ function initGlobe() {
     startNextChip();
     const load = $('#globe-loading'); if (load) load.remove();
     refreshGlobeData();
-    renderSats();       // paint sats/terminator immediately (analytic sim until TLEs/ISS fix land)
+    renderSats();       // paint sats immediately (analytic sim until TLEs/ISS fix land)
     startISS();
     loadTLEs();         // upgrade all craft to real TLE-based tracking
     if (GLOBE.pendingPad) { const k = GLOBE.pendingPad; GLOBE.pendingPad = null; focusPad(k); }
@@ -3974,8 +3969,8 @@ function resumeGlobe() {
   sizeGlobe(); startNextChip(); startISS();
 }
 /* ── satellites: ISS live-poll + simulated Tiangong/Hubble, each
-   with a fading trail and a full-orbit ground track; plus a
-   day/night terminator. All redraw on a single 5 s cadence. ── */
+   with a fading trail and a full-orbit ground track. All redraw
+   on a single 5 s cadence. ── */
 function startISS() {
   if (GLOBE.iss.timer || GLOBE.failed) return;
   pollISS();
@@ -4031,20 +4026,6 @@ function orbitTrack(s) {
   for (let i = 0; i <= 96; i++) { const p = simSat(s, t0 + (i / 96) * s.period); pts.push([p.lat, p.lng]); }
   return splitTrack(pts);
 }
-/* night-side polygon from the anti-solar point (updated each tick) */
-function nightPolygon() {
-  try {
-    const d = new Date();
-    const N = Math.floor((d - new Date(Date.UTC(d.getUTCFullYear(), 0, 0))) / 86400000);
-    const decl = -23.44 * Math.cos((2 * Math.PI / 365) * (N + 10));           // solar declination
-    const utcH = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
-    const subLng = -15 * (utcH - 12);                                          // subsolar longitude
-    const antiLat = -decl, antiLng = ((subLng + 180 + 540) % 360) - 180;       // anti-solar point
-    const ring = [];
-    for (let b = 0; b <= 360; b += 6) { const [la, lo] = gcDest(antiLat, antiLng, b, 10007.5); ring.push([lo, la]); }
-    return [{ geometry: { type: 'Polygon', coordinates: [ring] } }];
-  } catch { return []; }
-}
 function renderSats() {
   if (!GLOBE.ready) return;
   const tSec = (Date.now() - GLOBE.iss.simEpoch) / 1000;
@@ -4076,8 +4057,7 @@ function renderSats() {
   const hero = S.heroLaunch;
   const live = !!(hero && inLiveWindow(hero) && Number.isFinite(hero.pad?.lat) && Number.isFinite(hero.pad?.lon));
   if (live) rings.push({ lat: hero.pad.lat, lng: hero.pad.lon, color: '#34d399', live: true });
-  GLOBE.world.labelsData(labels).ringsData(rings).pathsData(paths)
-    .polygonsData(L.terminator ? nightPolygon() : []);
+  GLOBE.world.labelsData(labels).ringsData(rings).pathsData(paths);
   if (live || live !== GLOBE.liveArc) { GLOBE.liveArc = live; GLOBE.world.arcsData(globeArcs()); }
 
   // HUD (hidden with the craft layer)

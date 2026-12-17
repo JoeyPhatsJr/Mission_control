@@ -54,18 +54,16 @@ async (page) => {
     };
   });
 
-  // toggle NIGHT off, then CRAFT off
-  await page.click('[data-glayer="terminator"]');
+  // toggle CRAFT off (NIGHT chip removed — no terminator; graticule always off)
   await page.click('[data-glayer="craft"]');
   await page.evaluate(() => renderSats());
   const toggled = await page.evaluate(() => ({
-    polygons: GLOBE.world.polygonsData().length,
+    polygons: GLOBE.world.polygonsData().length,   // always 0 — terminator removed
     labels: GLOBE.world.labelsData().length,
     hudHidden: document.querySelector('#sat-hud').hidden,
     persisted: localStorage.getItem('mc2-globe-layers'),
   }));
   // restore for cleanliness
-  await page.click('[data-glayer="terminator"]');
   await page.click('[data-glayer="craft"]');
 
   // tab away pauses the chip timer

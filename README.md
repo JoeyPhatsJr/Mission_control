@@ -27,7 +27,7 @@ No npm, bundler or API key is required. Open the app online to load the launch s
 |---|---|
 | **Missions** | NEXT LAUNCH hero with live countdown, launch-window progress, IMMINENT/LIFTOFF states; watchlist ★, filters, upcoming/recent card grids |
 | **Timeline** | Month-grouped launch history with provider color legend and inline-expandable rows |
-| **Globe** | `globe.gl` wireframe globe: pads sized by launch count, animated launch arcs, day/night terminator, and **ISS / Tiangong / Hubble tracked with real TLEs** (SGP4-lite propagation, ground tracks, pass predictions) |
+| **Globe** | `globe.gl` textured globe with launch pads, an estimated ascent arc during the live window, and ISS, Tiangong and Hubble tracking with optional ground tracks and pass predictions |
 | **Analytics** | Live NOAA space-weather panel (Kp index), provider/pad/outcome charts, monthly cadence, orbit distribution, records & milestones — pure HTML/CSS, no chart library |
 | **Companies** | Provider profiles, tracked launches, reported flight totals and recent results |
 | **Fleet** | Booster photos, serial numbers, flight counts, landing records and fastest turnarounds |
