@@ -201,9 +201,10 @@ body:has(.veil.open) { overflow: hidden; }
 .glass-track button:is([aria-selected=true],[aria-pressed=true]) { color: var(--text); }
 .glass-track:not(.ready) button:is([aria-selected=true],[aria-pressed=true]) { background: var(--selected); }
 @media (hover: hover) {
-  .glass-track:not(.dragging) button:is([aria-selected=false],[aria-pressed=false]):hover { color: var(--text); background: var(--border); }
+  .glass-track:not(.dragging):not(.moving) button:is([aria-selected=false],[aria-pressed=false]):hover { color: var(--text); background: var(--border); }
 }
 .glass-lens {
+  transition-property: none; /* Position is driven by the spring, including immediate reduced-motion updates. */
   position: absolute; left: 0; top: 4px; bottom: 4px; pointer-events: none;
   border-radius: 999px;
   background:
@@ -217,10 +218,12 @@ body:has(.veil.open) { overflow: hidden; }
 }
 .glass-lens::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
-  background: linear-gradient(114deg, transparent 20%, #ffffff45 49%, transparent 75%) 100% 0 / 260% 100% no-repeat;
+  background: linear-gradient(114deg, transparent 28%, #ffffff50 50%, transparent 72%) var(--shine,50%) 0 / 210% 100% no-repeat;
+  box-shadow: inset 0 1px 1px #ffffff82, inset 0 -1px 2px #a0dbff60, 0 6px 14px #040b202b;
   opacity: 0; transition: opacity .18s;
 }
-.glass-track.dragging .glass-lens::before { opacity: .8; background-position: 50% 0; }
+.glass-track.moving .glass-lens::before { opacity: .66; }
+.glass-track.dragging .glass-lens::before { opacity: 1; }
 .glass-track.dragging, .glass-track.dragging button { cursor: grabbing; }
 .glass-track.dragging button:not(.target) { color: var(--text2); }
 .glass-track.dragging button.target { color: var(--text); }
@@ -275,7 +278,7 @@ body:has(.veil.open) { overflow: hidden; }
   .tab-ic { display: block; }
   .tab { flex: 1 1 0; max-width: 110px; min-width: 0; flex-direction: column; gap: 3px; min-height: 50px; padding: 3px 0; font-size: clamp(8px,2.42vw,12px); }
   .tab-ic { width: 23px; height: 23px; }
-  .tabbar .tab[aria-selected="true"], .tabbar.dragging .tab.target { color: var(--accent); font-weight: 600; }
+  .tabbar:not(.dragging) .tab[aria-selected="true"], .tabbar.dragging .tab.target { color: var(--accent); font-weight: 600; }
   .tab[aria-selected="true"] .tab-ic { stroke-width: 2.1; }
 }
 @media (max-width: 600px) {
@@ -5312,52 +5315,109 @@ function glassSlider(track) {
   lens.setAttribute('aria-hidden', 'true');
   track.prepend(lens);
 
-  let drag = null, ignoreClick = false, motion;
-  const translate = x => 'translate3d(' + x + 'px,0,0)';
-  function position(x, width, animate) {
-    const prior = animate && !REDUCED.matches && track.classList.contains('ready')
-      ? lens.getBoundingClientRect() : null;
-    motion?.cancel();
-    lens.style.width = width + 'px';
-    lens.style.transform = translate(x);
-    track.classList.add('ready');
-    if (!prior || !prior.width || !lens.animate) return;
+  let drag = null, ignoreClick = false, frame = 0, lastTime = 0;
+  const spring = () => ({ value: 0, velocity: 0, goal: 0 });
+  const center = spring(), width = spring(), lift = spring();
+  const axes = [center, width, lift];
 
-    // Start from the current on-screen position, even during a rapid reversal.
-    const start = prior.left - track.getBoundingClientRect().left;
-    const delta = x - start;
-    const stretch = Math.min(20, Math.abs(delta) * .22);
-    if (Math.abs(delta) < .5 && Math.abs(prior.width - width) < .5) return;
-    const frame = (left, w, offset) => ({ transform: translate(left), width: w + 'px', offset });
-    motion = lens.animate([
-      frame(start, prior.width, 0),
-      frame(start + delta * .57 - stretch / 2, (width + prior.width) / 2 + stretch, .26),
-      frame(x + Math.sign(delta) * stretch * .13, width, .72),
-      frame(x, width, 1)
-    ], { duration: 420, easing: 'cubic-bezier(.32,.08,.3,1)' });
+  // Retarget the moving lens without discarding its velocity. Short substeps
+  // keep the damped spring stable across refresh rates and slow frames.
+  function step(axis, frequency, damping, dt) {
+    const pull = frequency * frequency * (axis.goal - axis.value);
+    axis.velocity += (pull - 2 * damping * frequency * axis.velocity) * dt;
+    axis.value += axis.velocity * dt;
+  }
+  function draw() {
+    const travel = Math.tanh(center.velocity / 850);
+    const w = width.value * (1 + lift.value * .09 + Math.abs(travel) * .2);
+    const x = center.value - w / 2;
+    const y = -2.5 * lift.value - 1.8 * Math.abs(travel);
+    const scale = 1 + lift.value * .1 - Math.abs(travel) * .06;
+    lens.style.width = w + 'px';
+    lens.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scaleY(' + scale + ')';
+    lens.style.setProperty('--shine', (50 - travel * 35) + '%');
+  }
+  function rest() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    for (const axis of axes) {
+      axis.value = axis.goal;
+      axis.velocity = 0;
+    }
+    track.classList.remove('moving');
+    draw();
+  }
+  function tick(now) {
+    const elapsed = clamp((now - lastTime) / 1000, 0, .064);
+    lastTime = now;
+    const steps = Math.max(1, Math.ceil(elapsed * 240));
+    const dt = elapsed / steps;
+    for (let i = 0; i < steps; i++) {
+      // A firm follow while held, a softer glide after release.
+      if (drag?.target) step(center, 46, .89, dt);
+      else step(center, 17, .75, dt);
+      step(width, 21, .78, dt);
+      step(lift, 22, .74, dt);
+    }
+    if (axes.every(a => Math.abs(a.goal - a.value) < .02 && Math.abs(a.velocity) < .2)) {
+      rest();
+      return;
+    }
+    draw();
+    frame = requestAnimationFrame(tick);
+  }
+  function move(animate = true) {
+    if (!animate || REDUCED.matches || !track.classList.contains('ready')) {
+      rest();
+      track.classList.add('ready');
+    } else if (!frame) {
+      track.classList.add('moving');
+      lastTime = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
   }
   function sync(animate = true) {
     if (drag || !track.offsetWidth) return;
     const rect = selected().getBoundingClientRect();
-    position(rect.left - track.getBoundingClientRect().left, rect.width, animate);
+    center.goal = rect.left - track.getBoundingClientRect().left + rect.width / 2;
+    width.goal = rect.width;
+    lift.goal = 0;
+    move(animate);
   }
   if ('ResizeObserver' in window) {
     const observer = new ResizeObserver(() => sync(false));
     [track, ...buttons].forEach(node => observer.observe(node));
   } else window.addEventListener('resize', () => sync(false));
+  REDUCED.addEventListener('change', () => {
+    lift.goal = 0;
+    rest();
+  });
 
   track.addEventListener('pointerdown', e => {
-    if (!e.isPrimary || e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0 || drag) return;
     ignoreClick = false;
     const button = e.target.closest('button');
     if (!button) return;
-    drag = { id: e.pointerId, x: e.clientX, boxes: buttons.map(b => b.getBoundingClientRect()) };
+    const left = track.getBoundingClientRect().left;
+    const boxes = buttons.map(b => {
+      const rect = b.getBoundingClientRect();
+      return { center: rect.left + rect.width / 2 - left, width: rect.width, right: rect.right - left };
+    });
+    const grab = button === selected() ? e.clientX - left - center.goal : 0;
+    drag = { id: e.pointerId, x: e.clientX, left, boxes, grab };
     button.setPointerCapture(e.pointerId);
+    if (button === selected() && !REDUCED.matches) {
+      lift.goal = 1;
+      move();
+    }
   });
   track.addEventListener('pointermove', e => {
-    if (drag?.id !== e.pointerId || (!drag.target && Math.abs(e.clientX - drag.x) < 6)) return;
+    if (drag?.id !== e.pointerId) return;
+    const distance = Math.abs(e.clientX - drag.x);
+    if (!drag.target && distance < 4) return;
     const { boxes } = drag;
-    const i = boxes.findIndex(rect => e.clientX <= rect.right);
+    const pointer = e.clientX - drag.left;
+    const i = boxes.findIndex(rect => pointer <= rect.right);
     const index = i < 0 ? boxes.length - 1 : i;
     if (drag.target !== buttons[index]) {
       drag.target?.classList.remove('target');
@@ -5365,24 +5425,31 @@ function glassSlider(track) {
       drag.target.classList.add('target');
       track.classList.add('dragging');
     }
-    const here = boxes[index], center = here.left + here.width / 2;
-    const next = boxes[index + (e.clientX < center ? -1 : 1)] || here;
-    const mix = Math.min(1, Math.abs(e.clientX - center) / (Math.abs(next.left + next.width / 2 - center) || 1));
-    const w = here.width + mix * (next.width - here.width);
-    const left = clamp(e.clientX - w / 2, boxes[0].left, boxes[boxes.length - 1].right - w);
-    position(left - track.getBoundingClientRect().left, w, false);
+    // Preserve an off-center grip, then ease it out as the drag crosses tabs.
+    const x = pointer - drag.grab * Math.max(0, 1 - distance / width.goal);
+    const here = boxes[index];
+    const next = boxes[index + (x < here.center ? -1 : 1)] || here;
+    const mix = Math.min(1, Math.abs(x - here.center) / (Math.abs(next.center - here.center) || 1));
+    width.goal = here.width + mix * (next.width - here.width);
+    const edge = clamp(x, boxes[0].center, boxes[boxes.length - 1].center);
+    center.goal = REDUCED.matches ? edge : edge + 8 * Math.tanh((x - edge) / 24);
+    lift.goal = REDUCED.matches ? 0 : 1;
+    move();
   });
   function finish(e) {
     if (drag?.id !== e.pointerId) return;
     const { target } = drag;
     drag = null;
-    if (!target) return; // normal button taps use the delegated click
+    if (!target) {
+      sync(); // lower the lens, then let the native click select the button
+      return;
+    }
     track.classList.remove('dragging');
     target.classList.remove('target');
     const rect = track.getBoundingClientRect();
     ignoreClick = e.type === 'pointerup';
     if (ignoreClick && e.clientY >= rect.top - 22 && e.clientY <= rect.bottom + 22) {
-      target.focus({ preventScroll: true });
+      if (e.pointerType === 'mouse') target.focus({ preventScroll: true });
       target.click();
     } else sync();
   }

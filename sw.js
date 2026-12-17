@@ -2,7 +2,7 @@
    Scope is the repo path ("./"). Only same-origin GETs are cached; live API
    calls (thespacedevs, NOAA, open-meteo, wikipedia, YouTube, Flickr, unpkg)
    pass straight through so data is always fresh. Bump CACHE to invalidate. */
-const CACHE = 'mc-shell-v5';
+const CACHE = 'mc-shell-v6';
 const SHELL = [
   './',
   './index.html',

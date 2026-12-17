@@ -27,12 +27,43 @@ async (page, url) => {
       if (!button.matches('[aria-selected="true"], [aria-pressed="true"]')) return false;
       const lens = button.parentElement.querySelector('.glass-lens');
       const a = button.getBoundingClientRect(), b = lens.getBoundingClientRect();
-      return a.width > 0 && !lens.getAnimations().length &&
+      return a.width > 0 && !button.parentElement.classList.contains('moving') &&
+        !lens.getAnimations().length &&
         Math.abs(a.left - b.left) < 1 && Math.abs(a.width - b.width) < 1;
     }, selector, { timeout: 3000 });
   }
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto(url);
+  await aligned('#tab-missions');
+  // Pressing lifts the lens. It should follow a partial drag without
+  // selecting a tab, and carry its position through a rapid reversal.
+  const [start, y] = await center('#tab-missions');
+  const [end] = await center('#tab-timeline');
+  await page.mouse.move(start, y);
+  await page.mouse.down();
+  await page.waitForFunction(() => {
+    const lens = document.querySelector('.tabbar .glass-lens').getBoundingClientRect();
+    return lens.height > document.querySelector('#tab-missions').offsetHeight + 1;
+  });
+  await page.mouse.move((start + end) / 2, y);
+  await page.waitForFunction(mid => {
+    const lens = document.querySelector('.tabbar .glass-lens').getBoundingClientRect();
+    return Math.abs(lens.left + lens.width / 2 - mid) < 1;
+  }, (start + end) / 2);
+  check(await page.getAttribute('#tab-missions', 'aria-selected') === 'true', 'Partial drag changed the selection');
+  await page.mouse.move(start, y);
+  await page.mouse.up();
+  await aligned('#tab-missions');
+  check(await page.evaluate(async () => {
+    const lens = document.querySelector('.tabbar .glass-lens');
+    const left = () => lens.getBoundingClientRect().left;
+    const initial = left();
+    document.querySelector('#tab-analytics').click();
+    for (let i = 0; i < 5 && left() < initial + 5; i++) await new Promise(requestAnimationFrame);
+    const position = left();
+    document.querySelector('#tab-missions').click();
+    return position > initial + 3 && Math.abs(left() - position) < 1;
+  }), 'Reversing direction reset the lens');
   await aligned('#tab-missions');
   await drag('#tab-missions', '#tab-timeline');
   await aligned('#tab-timeline');
@@ -73,7 +104,14 @@ async (page, url) => {
   await aligned('#tab-companies');
   await page.click('#tab-missions');
   await aligned('#tab-missions');
-  check(!await page.locator('.glass-lens').first().evaluate(el => el.getAnimations().length), 'Reduced motion ignored');
+  check(await page.evaluate(() => {
+    const lens = document.querySelector('.tabbar .glass-lens');
+    document.querySelector('#tab-analytics').click();
+    const settled = !lens.parentElement.classList.contains('moving') && !lens.getAnimations().length &&
+      Math.abs(lens.getBoundingClientRect().left - document.querySelector('#tab-analytics').getBoundingClientRect().left) < 1;
+    document.querySelector('#tab-missions').click();
+    return settled;
+  }), 'Reduced motion ignored');
   await page.evaluate(() => {
     const l = S.heroLaunch;
     l.webcast = 'test-stream';
@@ -117,5 +155,5 @@ async (page, url) => {
   await page.click('#tab-fleet');
   await page.waitForSelector('[data-retry-fleet]');
   check(!errors.length, errors.join(', '));
-  return 'Navigation, drag cancellation, range, resize, keyboard, reduced motion, alerts, search, mission details, clock refresh, webcast and offline fallback passed.';
+  return 'Spring motion, reversals, drag cancellation, range, resize, keyboard, reduced motion, alerts, search, mission details, clock refresh, webcast and offline fallback passed.';
 }
