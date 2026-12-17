@@ -17,7 +17,7 @@ python3 -m http.server 8000
 # → http://localhost:8000
 ```
 
-No npm, no bundler, no API keys. The app works fully offline from `file://` — it boots on an embedded seed dataset and silently upgrades to live data when the network allows.
+No npm, bundler or API key is required. Open the app online to load the launch schedule and photos. Click the status under Mission Control to refresh. The footer gives the source and update time.
 
 ## What's inside
 
@@ -29,8 +29,8 @@ No npm, no bundler, no API keys. The app works fully offline from `file://` — 
 | **Timeline** | Month-grouped launch history with provider color legend and inline-expandable rows |
 | **Globe** | `globe.gl` wireframe globe: pads sized by launch count, animated launch arcs, day/night terminator, and **ISS / Tiangong / Hubble tracked with real TLEs** (SGP4-lite propagation, ground tracks, pass predictions) |
 | **Analytics** | Live NOAA space-weather panel (Kp index), provider/pad/outcome charts, monthly cadence, orbit distribution, records & milestones — pure HTML/CSS, no chart library |
-| **Companies** | Operator cards with dataset-derived stats, recent-form ✓/✕ ticks, and Wikipedia blurbs |
-| **Fleet** | Flight-proven boosters: serials, flight counts, landing records, fastest turnarounds |
+| **Companies** | Provider profiles, tracked launches, reported flight totals and recent results |
+| **Fleet** | Booster photos, serial numbers, flight counts, landing records and fastest turnarounds |
 
 **Plus:**
 
@@ -45,7 +45,7 @@ No npm, no bundler, no API keys. The app works fully offline from `file://` — 
 
 ## Data sources
 
-All APIs are keyless, and every one degrades cleanly — the app stays fully functional offline.
+Mission Control checks the schedule every five minutes while visible. It reuses upcoming records for 15 minutes, or 10 near launch, and recent history for 30 minutes. Refresh manually to bypass these intervals. Public feeds may rate-limit requests.
 
 - [Launch Library 2](https://thespacedevs.com/llapi) — primary launch feed (crew, launch probability, weather concerns)
 - [rocketlaunch.live](https://www.rocketlaunch.live/) — fallback feed
@@ -55,16 +55,22 @@ All APIs are keyless, and every one degrades cleanly — the app stays fully fun
 - [TLE API](https://tle.ivanstanojevic.me/) — orbital elements for the tracked craft
 - Wikipedia — operator summaries
 
-The nav badge reports provenance: `LIVE DATA` / `CACHED` / `LIVE + SAMPLE` / `SAMPLE DATA`.
+Upcoming and previous launches load independently. If Launch Library is unavailable, the app can use RocketLaunch.Live for the next five launches. It also keeps the last real responses in browser storage for up to a day. The status indicates live data, cached data, history only or sample data. Samples appear only when no usable real records are available. Dates known only to the day, month, quarter or year appear without a countdown.
+
+### Rocket photos
+
+Launch Library provides launch and vehicle photography. The fleet uses images from the individual booster records. A photo may show a previous flight of the vehicle. Open a mission and select the photo credit to see the original. For vehicles still in development, the catalog includes labeled pictures of real hardware such as the [Gravity-2 engine](https://www.china-in-space.com/p/orienspace-ispace-reusable-rockets) and [Neutron fairing](https://www.space.com/space-exploration/launches-spacecraft/rocket-labs-hungry-hippo-neutron-fairing-arrives-at-spaceport-in-virginia). [HASTE](https://www.space.com/rocket-lab-haste-first-suborbital-launch) has a separate photo from Electron.
+
+Photos are hosted externally and may be unavailable offline. An illustration fills in when no matching photo loads.
 
 ## Files
 
 ```
-index.html            the entire app (~4,000 lines of HTML/CSS/JS)
+index.html            the entire app (HTML/CSS/JS)
 manifest.webmanifest  PWA manifest
 sw.js                 service worker (offline shell, notification clicks)
 icons/                app icons
-tools/                coastline simplifier that generated the offline vector map
+tools/                Playwright checks and offline vector map tooling
 index.baseline.html   pre-rebuild version, kept for reference
 fable-rebuild-prompt.md  the design brief the rebuild was built against
 CLAUDE.md             architecture notes / contributor guide
@@ -73,6 +79,6 @@ CLAUDE.md             architecture notes / contributor guide
 ## Notes for contributors
 
 - Architecture, constraints, and gotchas live in [CLAUDE.md](CLAUDE.md) — read it before changing anything.
-- Rocket images must come from `live.staticflickr.com` (other CDNs are blocked from `file://`), and every Flickr ID / YouTube clip ID in the curated lists was verified live before inclusion.
+- Verify vehicle matches, image credits and loading from both local files and HTTP before adding new fallback photos. Run `tools/qa-live-feed.playwright.js` with a fresh Playwright page and an index.html URL to test outages and recovery.
 - YouTube embeds only work over http(s); from `file://` the Launch Feed launches out to YouTube instead.
 - Pushing to `main` redeploys GitHub Pages.
